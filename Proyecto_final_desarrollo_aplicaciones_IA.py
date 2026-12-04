@@ -15,7 +15,7 @@ terminal abierta. Usa Ctrl+C para cerrar ambos servicios. Si un puerto está
 ocupado, se elige otro libre y se muestra la URL real en la terminal.
 
 Este archivo incluye los datos textuales, el agente, Flask, Streamlit, la capa
-visual ya entrenada y la foto de ejemplo. En el modo local no necesita
+visual ya entrenada. En el modo local no necesita
 app_streamlit.py, iniciar_api.py, modelos propios externos ni secrets.toml.
 Las librerías siguen siendo necesarias. La primera ejecución visual descarga
 los pesos oficiales de ResNet50 (aprox. 100 MB), que se conservan en caché.
@@ -245,7 +245,6 @@ orientaciones = {
 
 CLASES = ["camera", "cellphone", "headphone", "laptop"]
 NOMBRES = ["cámara", "teléfono", "audífonos", "laptop"]
-MENSAJE_DEMO = "No puedo abrir Outlook. Adjunto la foto de mi equipo."
 LIMITE_FOTO = 5_000_000
 URL_CALTECH = "https://data.caltech.edu/records/mzrjq-6wc02/files/caltech-101.zip"
 MD5_CALTECH = "3138e1922a9193bfa496528edbbc45d0"  # Identificador de la versión publicada.
@@ -319,11 +318,6 @@ def preparar_datos_visuales():
     imagenes.sort(key=lambda foto: (foto[1], foto[0]))
     return train_test_split(imagenes, test_size=0.20, random_state=42,
                             stratify=[foto[1] for foto in imagenes])
-
-def foto_ejemplo():
-    """La misma imagen reservada de laptop, incluida en este archivo."""
-    return ("image_0006.jpg", CLASES.index("laptop"),
-            _dato_incluido(_FOTO_EJEMPLO_B64, _SHA_FOTO_EJEMPLO))
 
 # 4. Transferencia de aprendizaje. La base se congela y se ajusta la última capa.
 @lru_cache(maxsize=1)
@@ -472,7 +466,6 @@ def ejecutar_pruebas(solo_texto=False):
         for foto, real, predicha in zip(fotos_prueba, reales, predichas):
             if real != predicha:
                 print(f"  {foto[0]} | Esperada: {real} | Obtenida: {predicha}")
-        casos.insert(0, ("Texto con foto", MENSAJE_DEMO, foto_ejemplo()[2]))
 
     print("\n=== Ejemplos de conversación ===")
     for nombre, mensaje, datos in casos:
@@ -546,45 +539,34 @@ def iniciar_ventana():
     barra_foto = ttk.Frame(cuerpo)
     barra_foto.pack(fill="x")
     etiqueta_foto = tk.StringVar(value="Sin foto adjunta")
-    estado = tk.StringVar(value="Escribe tu consulta o pulsa Cargar ejemplo.")
+    estado = tk.StringVar(value="Escribe tu consulta y adjunta una foto si lo necesitas.")
     ruta_foto = None
-    usar_ejemplo = False
     en_proceso = False
     tareas = Queue()
 
     def quitar_foto():
-        nonlocal ruta_foto, usar_ejemplo
-        ruta_foto, usar_ejemplo = None, False
+        nonlocal ruta_foto
+        ruta_foto = None
         etiqueta_foto.set("Sin foto adjunta")
         quitar.state(["disabled"])
 
     def elegir_foto():
-        nonlocal ruta_foto, usar_ejemplo
+        nonlocal ruta_foto
         ruta = filedialog.askopenfilename(
             parent=ventana, title="Selecciona una foto del equipo",
             filetypes=[("Imágenes JPG o PNG", "*.jpg *.jpeg *.png")],
         )
         if ruta:
-            ruta_foto, usar_ejemplo = Path(ruta), False
+            ruta_foto = Path(ruta)
             etiqueta_foto.set(f"Foto: {ruta_foto.name}")
             quitar.state(["!disabled"])
             estado.set("Foto adjunta. Pulsa Consultar.")
 
-    def cargar_ejemplo():
-        nonlocal usar_ejemplo
-        quitar_foto()
-        usar_ejemplo = True
-        entrada.delete("1.0", "end")
-        entrada.insert("1.0", MENSAJE_DEMO)
-        etiqueta_foto.set("Foto de ejemplo: laptop")
-        quitar.state(["!disabled"])
-        estado.set("Ejemplo cargado. Pulsa Consultar.")
-
     def habilitar_controles(habilitados):
         control = "!disabled" if habilitados else "disabled"
-        for boton in (consultar, adjuntar, ejemplo, limpiar):
+        for boton in (consultar, adjuntar, limpiar):
             boton.state([control])
-        quitar.state(["!disabled" if habilitados and (ruta_foto or usar_ejemplo) else "disabled"])
+        quitar.state(["!disabled" if habilitados and ruta_foto else "disabled"])
         entrada.configure(state="normal" if habilitados else "disabled")
 
     def mostrar_resultado():
@@ -624,17 +606,17 @@ def iniciar_ventana():
             estado.set("Escribe una consulta antes de enviarla.")
             entrada.focus_set()
             return "break"
-        ruta, con_ejemplo = ruta_foto, usar_ejemplo
+        ruta = ruta_foto
         en_proceso = True
         habilitar_controles(False)
-        estado.set("Preparando o analizando la foto; la primera vez puede tardar." if ruta or con_ejemplo
+        estado.set("Preparando o analizando la foto; la primera vez puede tardar." if ruta
                    else "Consultando al asistente…")
 
         def procesar():
             # Descargar y entrenar en segundo plano mantiene la ventana disponible.
-            nombre = "Laptop de ejemplo" if con_ejemplo else (ruta.name if ruta else None)
+            nombre = ruta.name if ruta else None
             try:
-                datos = foto_ejemplo()[2] if con_ejemplo else (leer_foto(ruta) if ruta else None)
+                datos = leer_foto(ruta) if ruta else None
                 resultado = generar_respuesta(texto, datos)
                 tareas.put((texto, nombre, resultado, None))
             except ValueError as error:
@@ -671,8 +653,6 @@ def iniciar_ventana():
     acciones.pack(fill="x")
     consultar = ttk.Button(acciones, text="Consultar", command=enviar, style="Principal.TButton")
     consultar.pack(side="left")
-    ejemplo = ttk.Button(acciones, text="Cargar ejemplo", command=cargar_ejemplo)
-    ejemplo.pack(side="left", padx=6)
     limpiar = ttk.Button(acciones, text="Limpiar chat", command=limpiar_chat)
     limpiar.pack(side="left")
     ttk.Label(cuerpo, textvariable=estado, wraplength=ancho - 55).pack(anchor="w", pady=(7, 10))
@@ -707,7 +687,7 @@ from datetime import datetime, timezone
 from threading import BoundedSemaphore, Lock
 from uuid import uuid4
 
-VERSION_FINAL = "3.1.1-unico"
+VERSION_FINAL = "3.1.2-unico"
 UMBRAL_VISUAL = 0.60  # Heurística de revisión; no es una probabilidad calibrada.
 PATRON_CREDENCIAL = re.compile(
     r"(?:contrasena|password|clave|codigo\s+(?:mfa|otp)|token)\s*(?:es\s+|[:=]\s*)\S+"
@@ -813,7 +793,7 @@ def agente_soporte(mensaje, datos_foto=None):
 
 # 9. API REST con Flask. Streamlit consume esta API por HTTP, sin importar modelos.
 def crear_api(token=None, cargar_vision=True):
-    from flask import Flask, g, jsonify, request, send_file
+    from flask import Flask, g, jsonify, request
     from werkzeug.exceptions import HTTPException
 
     token = token or os.getenv("SOPORTE_API_TOKEN", "")
@@ -928,13 +908,6 @@ def crear_api(token=None, cargar_vision=True):
             estadisticas["acciones"][resultado["accion"]] += 1
         resultado.update(request_id=g.request_id, version=VERSION_FINAL)
         return jsonify(resultado)
-
-    @app.get("/api/v1/ejemplo")
-    def ejemplo():
-        if not app.config["VISION_LISTA"]:
-            return jsonify(error="Ejemplo visual no disponible.", request_id=g.request_id), 503
-        return send_file(BytesIO(foto_ejemplo()[2]), mimetype="image/jpeg",
-                         download_name="laptop_ejemplo.jpg", max_age=0)
 
     @app.get("/api/v1/metricas")
     def metricas():
@@ -1127,7 +1100,6 @@ def iniciar_interfaz_streamlit():
     with col_ayuda:
         st.subheader("Cómo probarlo")
         st.write("1. Describe un solo problema.\n2. Adjunta una foto si es útil.\n3. Pulsa Consultar.")
-        st.write("El ejemplo usa una foto de laptop de Caltech-101 y una consulta sobre Outlook.")
         st.caption("La conversación se conserva solo en esta sesión del navegador. Cada consulta se analiza por separado.")
 
     with col_chat:
@@ -1158,16 +1130,9 @@ def iniciar_interfaz_streamlit():
                                     key="foto_"+clave)
             st.caption("La imagen debe tener hasta 12 megapíxeles. Tipos: cámara, teléfono, audífonos o laptop.")
             consultar = st.form_submit_button("Consultar", type="primary", use_container_width=True)
-        ejemplo = st.button("Probar ejemplo con foto", use_container_width=True)
-
-        if consultar or ejemplo:
+        if consultar:
             try:
-                if ejemplo:
-                    mensaje = "No puedo abrir Outlook. Adjunto la foto de mi equipo."
-                    with st.spinner("Cargando la foto del ejemplo…"):
-                        datos_foto = solicitar("GET", "/api/v1/ejemplo").content
-                else:
-                    datos_foto = foto.getvalue() if foto else None
+                datos_foto = foto.getvalue() if foto else None
                 if not mensaje.strip():
                     raise RuntimeError("Escribe una consulta antes de enviarla.")
                 if datos_foto is not None and len(datos_foto) > 5_000_000:
@@ -1247,7 +1212,6 @@ def evaluar_y_guardar(solo_texto=False):
             casos=[{"archivo": CLASES[f[1]] + "/" + f[0], "real": real, "prediccion": predicha,
                     "puntuacion": float(probabilidades[n, indices[n]])}
                    for n, (f, real, predicha) in enumerate(zip(prueba, reales, predichas))])
-        datos["demo_multimodal"] = agente_soporte(MENSAJE_DEMO, foto_ejemplo()[2])
     carpeta = CARPETA_CACHE / "evidencias"
     carpeta.mkdir(parents=True, exist_ok=True)
     ruta = carpeta / "metricas_proyecto_final.json"
@@ -1260,8 +1224,8 @@ def evaluar_y_guardar(solo_texto=False):
 
 
 
-# Datos incluidos: capa final entrenada y ejemplo de Caltech-101.
-# Estas cadenas contienen datos numéricos e imagen, no archivos de código.
+# Datos incluidos: capa final entrenada para clasificar equipos.
+# Estas cadenas contienen datos numéricos, no archivos de código.
 def _dato_incluido(cadena, sha_esperado):
     datos = zlib.decompress(base64.b64decode(cadena, validate=True))
     if hashlib.sha256(datos).hexdigest() != sha_esperado:
@@ -1675,132 +1639,6 @@ _CAPA_VISUAL_B64 = (
     "YjzgfxOnjNvOVfuW8H8GtShwHIMakQN8eMMT7ImyJXsVLbbUTZ56NLgRL5cixwfNKDziQtyafBA/EYXv7d/zbYXV8D9y2Jxa"
 )
 
-_SHA_FOTO_EJEMPLO = "889de209773bb6955863ec0fe4f54862f15c1d8506b15276673314983c8d45ff"
-_FOTO_EJEMPLO_B64 = (
-    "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"
-    "e1YMpWIshnIC/zmd+gv33/8PtLDlNw=="
-)
 
 
 # 10. Arranque integrado: un archivo fuente, dos servicios locales.
@@ -2003,21 +1841,26 @@ def ejecutar_autopruebas():
 
         def test_17_vision_no_disponible(self):
             servidor = crear_api(token=clave, cargar_vision=False)
+            imagen = BytesIO()
+            Image.new("RGB", (32, 32), color="white").save(imagen, format="PNG")
+            imagen.seek(0)
             r = servidor.test_client().post("/api/v1/consulta", data={"mensaje": "no abre outlook",
-                    "imagen": (BytesIO(foto_ejemplo()[2]), "laptop.jpg")}, headers=cabeceras)
+                    "imagen": (imagen, "prueba.png")}, headers=cabeceras)
             self.assertEqual(r.status_code, 503)
 
         def test_18_integracion_multimodal(self):
             self.assertTrue(api.config["VISION_LISTA"], "Instala PyTorch y permite descargar los pesos base para esta prueba.")
-            f = self.cliente.get("/api/v1/ejemplo", headers=cabeceras)
-            self.assertEqual(f.status_code, 200)
-            r = self.cliente.post("/api/v1/consulta", data={"mensaje": MENSAJE_DEMO,
-                    "imagen": (BytesIO(f.data), "laptop.jpg")}, headers=cabeceras)
+            # Una imagen sintética comprueba la carga; no mide exactitud visual.
+            imagen = BytesIO()
+            Image.new("RGB", (32, 32), color="white").save(imagen, format="PNG")
+            imagen.seek(0)
+            r = self.cliente.post("/api/v1/consulta", data={"mensaje": "No puedo abrir Outlook",
+                    "imagen": (imagen, "prueba.png")}, headers=cabeceras)
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json["intencion"], "soporte_correo")
-            self.assertEqual(r.json["clase_visual"], "laptop")
-            self.assertIn("laptop", r.json["respuesta"])
-            self.assertEqual(r.json["accion"], "orientar")
+            self.assertIn(r.json["clase_visual"], NOMBRES)
+            self.assertIn(r.json["clase_visual"], r.json["respuesta"])
+            self.assertIn(r.json["accion"], ("orientar", "confirmar_equipo"))
 
         def test_19_negaciones(self):
             self.assertIn("no", preparar_texto("no tengo internet").split())
