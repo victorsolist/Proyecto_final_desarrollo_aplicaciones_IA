@@ -1,3 +1,10 @@
-streamlit
-nltk
-scikit-learn
+--extra-index-url https://download.pytorch.org/whl/cpu
+streamlit==1.68.0
+Flask==3.1.3
+waitress==3.0.2
+requests==2.34.2
+nltk==3.10.4
+scikit-learn==1.8.0
+Pillow==13.0.0
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
